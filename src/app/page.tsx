@@ -890,7 +890,7 @@ export default function Home() {
 
       {/* toast */}
       {toast && (
-        <div className="fixed bottom-24 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 animate-fadeUp rounded-lg2 bg-darksurface px-5 py-3.5 text-center text-sm text-[#faf9f5] shadow-lift sm:bottom-8">
+        <div className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-md animate-fadeUp rounded-lg2 bg-darksurface px-5 py-3.5 text-center text-sm text-[#faf9f5] shadow-lift sm:bottom-8">
           {toast}
         </div>
       )}
@@ -912,7 +912,7 @@ function UploadProgressCard({ progress }: { progress: UploadProgress }) {
         : "Uploading…";
   return (
     <div
-      className="fixed bottom-5 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 animate-fadeUp rounded-xl2 border border-hairline bg-canvas p-5 shadow-lift"
+      className="fixed inset-x-4 bottom-5 z-50 mx-auto max-w-md animate-fadeUp rounded-xl2 border border-hairline bg-canvas p-5 shadow-lift"
       role="progressbar"
       aria-valuenow={percent}
       aria-valuemin={0}
