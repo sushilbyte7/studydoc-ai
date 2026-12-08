@@ -106,3 +106,40 @@ mark {
     transition: none;
   }
 }
+
+/* Small premium touches: soft ambient wash, tactile buttons, clear focus. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(720px 420px at 85% -10%, rgba(204, 120, 92, 0.10), transparent 65%),
+    radial-gradient(640px 400px at -10% 110%, rgba(232, 165, 90, 0.08), transparent 65%);
+  z-index: 0;
+}
+.dark body::before {
+  background:
+    radial-gradient(720px 420px at 85% -10%, rgba(204, 120, 92, 0.13), transparent 65%),
+    radial-gradient(640px 400px at -10% 110%, rgba(93, 184, 166, 0.07), transparent 65%);
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid rgba(204, 120, 92, 0.65);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}

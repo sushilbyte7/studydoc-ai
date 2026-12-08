@@ -1,134 +1,81 @@
-# StudyDoc AI — Padho, poochho, samjho
+# StudyDoc AI
 
-Upload your study material (PDF, TXT or Markdown), ask questions in
-**English or Hindi**, and get answers grounded only in your document —
-every fact cites the exact page it came from, and tapping a citation
-shows the source passage. The same chapter instantly becomes a
-**summary, flashcards and an MCQ quiz**.
+**Live:** https://studydoc-ai.vercel.app
 
-Built as a portfolio project by **Sushil Kumar**.
+I made this because revising from long PDFs is painful. You upload a
+chapter, ask questions in English or Hindi, and every answer points to
+the page it came from — so you can check it yourself instead of trusting
+the app blindly. The same chapter can also become a summary, flashcards
+and a small MCQ quiz for revision.
 
-## Features
+No file handy? There is a sample chapter built in, just open the site
+and click it.
 
-- **Upload** PDF (server-side text extraction with real page numbers),
-  TXT and MD — drag & drop or file picker. Clear errors for unsupported,
-  empty or scanned-image PDFs.
-- **Sample chapter** built in (photosynthesis & magnetism notes) so the
-  demo works in one click, no file needed.
-- **Document library** sidebar with pages / chunks / words stats,
-  multi-document search (tick documents to search them together),
-  delete, and persistence in `localStorage`.
-- **Cited Q&A**: BM25 retrieval over chunks, answers with `[p. N]`
-  citations, source panel with the exact passage and relevance score.
-  If the document does not contain the answer, it says so instead of
-  guessing.
-- **Language toggle**: Auto / English / हिंदी (Devanagari). A Hindi
-  question can retrieve from an English document via a built-in
-  Hindi→English study-term map (प्रकाश → light, परावर्तन → reflection…).
-- **Two answer modes**:
-  - *Extractive mode* (default, no key): answers are composed from the
-    top retrieved sentences of your document. Clearly labelled.
-  - *AI mode* (optional Gemini key): Gemini writes the answer from the
-    retrieved passages only, instructed to cite pages and refuse when
-    the document lacks the answer. If Gemini fails, it falls back to
-    extractive instead of dead-ending.
-- **Study tools**: key-point summary, flip flashcards (shuffle,
-  known / still-learning tracking with progress), and MCQ quiz
-  (answer, check, score, explanations with page refs). All work in
-  both modes — Gemini-generated with a key, algorithmic without.
-- **Search** inside documents with highlighted matches and jump to the
-  passage.
-- **Copy answer**, **export chat/notes as Markdown**, clear chat.
-- **Settings**: paste your own Gemini key (stored only in your
-  browser), model name, mode indicator.
-- Warm editorial UI with dark mode, responsive mobile layout,
-  Enter to send / Shift+Enter for newline.
+## What it does
 
-## Architecture
+- Upload PDF, TXT or Markdown files (drag and drop works). Hindi PDFs
+  work properly — that took some effort, most PDF parsers break Hindi
+  matras. This one uses MuPDF, which doesn't.
+- Ask questions and get answers with page citations. Tap a citation to
+  see the exact passage. If the answer is not in your document, it says
+  so instead of making something up.
+- Hindi questions work even on English documents for common study terms
+  (प्रकाश → light, परावर्तन → reflection, and so on).
+- Summary, flashcards (with "I know this / still learning" tracking)
+  and a quiz with score and explanations, all from your own chapter.
+- Search inside the document, copy an answer, or export your Q&A as a
+  Markdown file.
+- Dark mode, and it works fine on mobile.
 
-```
-Upload (PDF/TXT/MD)
-  -> POST /api/ingest     server-side extraction (MuPDF — correct Hindi/Devanagari text), page numbers kept
-  -> chunking             ~900-char chunks with overlap, per page
-  -> BM25 retrieval       TF-IDF/BM25-style scoring + query-term coverage,
-                          Hindi synonym expansion, relevance scores
-  -> POST /api/chat       Gemini grounded generation (if key) with
-                          citation instructions, else extractive answer
-  -> POST /api/study      summary / flashcards / quiz, Gemini JSON
-                          generation with validated fallback
-```
+Your documents and chats stay in your own browser. Nothing is stored on
+a server.
 
-Documents and chats live in the browser (`localStorage`); the server is
-stateless. The only server calls are ingest (file parsing) and the
-optional Gemini requests.
+## Two modes
 
-## Run locally
+By default it runs without any API key. In that mode answers are picked
+from the most relevant lines of your document — honest quoting, not
+real understanding. The app labels this clearly.
+
+If you add a free Gemini key in Settings, Gemini writes the answers
+from the same retrieved passages and generates better flashcards and
+quiz questions. The key is stored only in your browser. If Gemini
+fails for some reason, it falls back to the default mode instead of
+showing an error page.
+
+## Running it locally
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000 — click **Try the sample chapter** to see it
-work immediately.
+Then open http://localhost:3000.
 
-Production build:
+To use a server-side Gemini key instead of the Settings one, copy
+`.env.example` to `.env.local` and fill in `GEMINI_API_KEY`.
 
-```bash
-npm run build
-npm run start
-```
+## How it works, briefly
 
-## Gemini key (optional)
+The server extracts text page by page (MuPDF) and streams progress back
+while it reads, which is what the upload progress bar shows. In the
+browser the text is split into chunks, and questions are matched
+against those chunks with BM25 scoring. The top passages go to
+`/api/chat`, which either quotes them or asks Gemini to answer from
+them with citations. Summary, flashcards and quiz come from
+`/api/study`, with a built-in fallback when there is no Gemini key.
 
-The app works fully without a key. For AI-written answers:
+Built with Next.js, TypeScript and Tailwind CSS.
 
-1. Get a free key at https://aistudio.google.com/apikey
-2. Either paste it in the app under **Settings** (stored only in your
-   browser), or set it on the server:
+## Known limitations
 
-```bash
-cp .env.example .env.local
-# then edit .env.local
-GEMINI_API_KEY=your-key-here
-GEMINI_MODEL=gemini-2.5-flash   # optional override
-```
-
-## Deploy on Vercel
-
-1. Push this folder to a GitHub repo.
-2. Import the repo at https://vercel.com/new (framework preset:
-   Next.js, no settings to change).
-3. Optionally add `GEMINI_API_KEY` in Project Settings →
-   Environment Variables (or let each user paste their own key in
-   Settings).
-4. Deploy.
-
-## Honest limitations
-
-- **Extractive fallback is quotation, not understanding.** Without a
-  Gemini key, answers are the most relevant sentences from your
-  document, and flashcards/quiz are generated from definition patterns
-  and key terms. Good for revision, not a tutor.
-- **Scanned PDFs need OCR**, which is not implemented — they are
-  detected and rejected with a clear message.
-- **Retrieval is BM25, not embeddings.** There is no vector database
-  yet. Roadmap: sentence-transformer embeddings + Qdrant/Chroma for
-  semantic retrieval, and RAGAS-style evaluation of answer faithfulness.
-  (Not claimed as implemented — they are the next step.)
-- Documents are stored in `localStorage` (~5 MB browser limit), so
-  very large libraries will need deletion of old documents. No accounts
-  or cloud sync.
-- Quiz/flashcard quality depends on how definition-rich the chapter is.
-
-## Skills demonstrated
-
-Next.js App Router + TypeScript (strict), Tailwind CSS design system,
-REST API routes, server-side PDF parsing, text chunking, BM25
-information retrieval, prompt engineering for grounded generation with
-citations, structured JSON generation with validation and fallbacks,
-Hindi/English cross-lingual retrieval, state persistence, responsive
-and dark-mode UI.
+- Scanned PDFs (photos of pages) don't work yet — they need OCR. The
+  app detects them and tells you instead of failing silently.
+- Search is keyword-based (BM25), not semantic. Embeddings with a
+  vector store are the next thing I want to try.
+- Documents live in `localStorage`, so there is a browser storage
+  limit and no sync between devices.
+- Flashcard and quiz quality depends on the chapter. Definition-heavy
+  notes work best.
 
 ---
 

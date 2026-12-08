@@ -81,6 +81,10 @@ const LS_LANG = "studydoc.lang";
 const uid = () =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 
+/** "Light_hin.pdf" reads better as "Light hin" in headings. */
+const prettyName = (name: string) =>
+  name.replace(/\.(pdf|txt|md|markdown)$/i, "").replace(/[_-]+/g, " ").trim() || name;
+
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: "chat", label: "Ask", icon: <ChatIcon className="h-4 w-4" /> },
   { id: "summary", label: "Summary", icon: <SummaryIcon className="h-4 w-4" /> },
@@ -384,7 +388,13 @@ export default function Home() {
       setSending(true);
       try {
         const scored = retrieve(chatDocs, question, 5);
-        const sources = toSources(scored);
+        const seenPages = new Set<string>();
+        const sources = toSources(scored).filter((src) => {
+          const key = `${src.docId}:${src.page}`;
+          if (seenPages.has(key)) return false;
+          seenPages.add(key);
+          return true;
+        });
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: {
@@ -560,7 +570,7 @@ export default function Home() {
                         <FileIcon className="h-4 w-4 shrink-0 text-primary" />
                         <span className="line-clamp-2">{doc.name}</span>
                       </span>
-                      <span className="mt-1.5 block font-mono text-[11px] text-muted">
+                      <span className="mt-1.5 block whitespace-nowrap font-mono text-[10.5px] text-muted">
                         {doc.pages.length} pages · {doc.chunks.length} chunks ·{" "}
                         {doc.words.toLocaleString()} words
                       </span>
@@ -744,8 +754,11 @@ export default function Home() {
                   {activeDoc.pages.length} pages · {activeDoc.chunks.length} chunks ·{" "}
                   {activeDoc.words.toLocaleString()} words
                 </p>
-                <h1 className="mt-2 break-words font-serif text-[28px] leading-[1.15] tracking-[-0.5px] text-ink sm:text-[40px]">
-                  {activeDoc.name}
+                <h1
+                  className="mt-2 break-words font-serif text-[28px] leading-[1.15] tracking-[-0.5px] text-ink sm:text-[40px]"
+                  title={activeDoc.name}
+                >
+                  {prettyName(activeDoc.name)}
                 </h1>
               </div>
 
@@ -825,8 +838,10 @@ export default function Home() {
 
               <footer className="mt-14 border-t border-hairline pt-6 text-center text-sm text-muted">
                 Answers come only from your documents, with page citations.
-                <br className="sm:hidden" /> Created with{" "}
-                <span className="text-primary">❤</span> by Sushil
+                <span className="lg:hidden">
+                  {" "}
+                  Created with <span className="text-primary">❤</span> by Sushil
+                </span>
               </footer>
             </div>
           )}
@@ -875,7 +890,7 @@ export default function Home() {
 
       {/* toast */}
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 animate-fadeUp rounded-lg2 bg-darksurface px-5 py-3.5 text-center text-sm text-[#faf9f5] shadow-lift">
+        <div className="fixed bottom-24 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 animate-fadeUp rounded-lg2 bg-darksurface px-5 py-3.5 text-center text-sm text-[#faf9f5] shadow-lift sm:bottom-8">
           {toast}
         </div>
       )}
@@ -967,7 +982,7 @@ function EmptyState({
         <button
           onClick={onUpload}
           disabled={uploading}
-          className="group rounded-xl2 border-2 border-dashed border-creamstrong bg-surface p-7 text-left transition hover:border-primary disabled:opacity-60"
+          className="group rounded-xl2 border-2 border-dashed border-creamstrong bg-surface p-7 text-left shadow-soft transition duration-300 hover:-translate-y-0.5 hover:border-primary hover:shadow-lift disabled:opacity-60"
         >
           <UploadIcon className="h-8 w-8 text-primary" />
           <span className="mt-4 block font-serif text-[22px] text-ink">
@@ -980,7 +995,7 @@ function EmptyState({
         </button>
         <button
           onClick={onSample}
-          className="group rounded-xl2 bg-darksurface p-7 text-left transition hover:bg-darkelev"
+          className="group rounded-xl2 bg-darksurface p-7 text-left shadow-soft transition duration-300 hover:-translate-y-0.5 hover:bg-darkelev hover:shadow-lift"
         >
           <SparkIcon className="h-8 w-8 text-amber" />
           <span className="mt-4 block font-serif text-[22px] text-[#faf9f5]">
@@ -999,14 +1014,14 @@ function EmptyState({
           ["English + हिंदी", "Ask in either language; answers follow your choice."],
           ["Exam tools built in", "Summary, flashcards and MCQ quiz from the same chapter."],
         ].map(([title, body]) => (
-          <div key={title} className="rounded-lg2 bg-card p-5">
+          <div key={title} className="rounded-lg2 border border-hairline/60 bg-card p-5 transition duration-300 hover:-translate-y-0.5 hover:shadow-soft">
             <p className="font-medium text-ink">{title}</p>
             <p className="mt-1 leading-relaxed text-muted">{body}</p>
           </div>
         ))}
       </div>
 
-      <p className="mt-10 text-center text-sm text-muted">
+      <p className="mt-10 text-center text-sm text-muted lg:hidden">
         Created with <span className="text-primary">❤</span> by Sushil
       </p>
     </div>
@@ -1096,7 +1111,7 @@ function ChatPanel(props: {
           </div>
         </div>
       ) : (
-        <ol className="space-y-6">
+        <ol className="space-y-6 pb-2">
           {messages.map((m) =>
             m.role === "user" ? (
               <li key={m.id} className="flex justify-end animate-fadeUp">

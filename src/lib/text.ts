@@ -320,13 +320,29 @@ export function extractiveAnswer(
   const candidates: { sentence: string; page: number; score: number }[] = [];
   for (const s of scored.slice(0, 4)) {
     for (const sentence of splitSentences(s.chunk.text)) {
-      const terms = tokenize(sentence);
+      const clean = sentence.trim();
+      // Skip questions, tiny fragments and broken line pieces — they make
+      // poor answers even when they contain the query words.
+      if (clean.length < 30 || clean.endsWith("?")) continue;
+      if (/^[\u093E-\u094D\u0901-\u0903]/.test(clean)) continue;
+      // Chunk-boundary fragments often start mid-sentence with a stray
+      // Hindi connector ("ए जिनमें...", "हैं: विद्युत...").
+      if (/^(ए|हैं|है|और|तो|भी|का|की|के|में|से|पर|जो|कि)[:\s]/.test(clean)) continue;
+      const terms = tokenize(clean);
       const hits = terms.filter((t) => queryTerms.has(t)).length;
       if (hits === 0) continue;
+      // Definition-like sentences ("X is ...", "X कहलाता है") answer
+      // "what is" questions best, so they get a small boost.
+      const definitionBoost =
+        /\b(is|are|means|refers to)\b/.test(clean) ||
+        /(है|हैं|कहलाता|कहते|अर्थ है)/.test(clean)
+          ? 0.35
+          : 0;
       candidates.push({
-        sentence,
+        sentence: clean,
         page: s.chunk.page,
-        score: hits / Math.sqrt(Math.max(terms.length, 1)) + s.score,
+        score:
+          hits / Math.sqrt(Math.max(terms.length, 1)) + s.score + definitionBoost,
       });
     }
   }
