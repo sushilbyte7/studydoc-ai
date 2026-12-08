@@ -32,9 +32,27 @@ body {
 body {
   background: var(--canvas);
   color: var(--body);
-  font-family: var(--font-sans), system-ui, sans-serif;
+  font-family: var(--font-sans), var(--font-devanagari), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
   transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Hindi (Devanagari) text always uses the bundled font so matras and
+   conjuncts render correctly on desktop and mobile alike. */
+:lang(hi),
+.devanagari {
+  font-family: var(--font-devanagari), var(--font-sans), system-ui, sans-serif;
+}
+
+/* Prevent iOS Safari auto-zooming when a field is focused on mobile. */
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }
 
 ::selection {

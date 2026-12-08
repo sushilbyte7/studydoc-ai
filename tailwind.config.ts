@@ -24,9 +24,9 @@ const config: Config = {
         success: "#5db872",
       },
       fontFamily: {
-        serif: ["var(--font-serif)", "Georgia", "serif"],
-        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+        serif: ["var(--font-serif)", "var(--font-devanagari)", "Georgia", "serif"],
+        sans: ["var(--font-sans)", "var(--font-devanagari)", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono)", "var(--font-devanagari)", "ui-monospace", "monospace"],
       },
       borderRadius: { md2: "8px", lg2: "12px", xl2: "16px" },
       boxShadow: {

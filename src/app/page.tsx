@@ -50,6 +50,28 @@ import type {
 
 type Tab = "chat" | "summary" | "flashcards" | "quiz" | "search";
 
+type UploadProgress = {
+  name: string;
+  phase: "uploading" | "reading" | "done";
+  percent: number;
+  page?: number;
+  totalPages?: number;
+  etaSeconds?: number;
+  fileIndex: number;
+  fileCount: number;
+};
+
+type IngestEvent =
+  | { type: "progress"; page: number; totalPages: number }
+  | {
+      type: "done";
+      name: string;
+      kind: StudyDoc["kind"];
+      totalPages: number;
+      pages: StudyDoc["pages"];
+    }
+  | { type: "error"; error: string };
+
 const LS_DOCS = "studydoc.docs.v1";
 const LS_CHATS = "studydoc.chats.v1";
 const LS_KEY = "studydoc.geminiKey";
@@ -82,6 +104,7 @@ export default function Home() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -171,31 +194,139 @@ export default function Home() {
     showToast("Sample notes added. Ask a question below.");
   }, [docs, addDoc, showToast]);
 
+  /**
+   * Upload one file with real progress: XHR reports upload bytes, then the
+   * server streams one event per extracted page, so the bar shows how much
+   * is done and roughly how long is left.
+   */
+  const uploadOne = useCallback(
+    (file: File, fileIndex: number, fileCount: number) =>
+      new Promise<Extract<IngestEvent, { type: "done" }>>((resolve, reject) => {
+        const startedAt = Date.now();
+        const etaFor = (percent: number) => {
+          if (percent <= 2 || percent >= 100) return undefined;
+          const elapsed = (Date.now() - startedAt) / 1000;
+          return Math.max(1, Math.round((elapsed / percent) * (100 - percent)));
+        };
+        const report = (partial: Partial<UploadProgress>) =>
+          setProgress((prev) => {
+            const next: UploadProgress = {
+              name: file.name,
+              phase: "uploading",
+              percent: 0,
+              fileIndex,
+              fileCount,
+              ...prev,
+              ...partial,
+            };
+            next.percent = Math.min(100, Math.max(prev?.percent ?? 0, next.percent));
+            next.etaSeconds = etaFor(next.percent);
+            return next;
+          });
+
+        report({ phase: "uploading", percent: 1 });
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", "/api/ingest");
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            // Uploading is the first half of the bar; reading pages is the rest.
+            report({ phase: "uploading", percent: (e.loaded / e.total) * 50 });
+          }
+        };
+
+        let seen = 0;
+        let buffer = "";
+        let settled = false;
+        const handleLine = (line: string) => {
+          if (!line.trim()) return;
+          let event: IngestEvent;
+          try {
+            event = JSON.parse(line) as IngestEvent;
+          } catch {
+            return;
+          }
+          if (event.type === "progress") {
+            report({
+              phase: "reading",
+              page: event.page,
+              totalPages: event.totalPages,
+              percent:
+                50 + (event.totalPages ? (event.page / event.totalPages) * 50 : 0),
+            });
+          } else if (event.type === "done" && !settled) {
+            settled = true;
+            report({ phase: "done", percent: 100 });
+            resolve(event);
+          } else if (event.type === "error" && !settled) {
+            settled = true;
+            reject(new Error(event.error));
+          }
+        };
+        const drain = () => {
+          const text = xhr.responseText.slice(seen);
+          seen = xhr.responseText.length;
+          buffer += text;
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          lines.forEach(handleLine);
+        };
+        xhr.onprogress = drain;
+        xhr.onload = () => {
+          drain();
+          if (buffer.trim()) handleLine(buffer);
+          if (!settled) {
+            settled = true;
+            if (xhr.status >= 400) {
+              let message = "Upload failed.";
+              try {
+                message = JSON.parse(xhr.responseText).error ?? message;
+              } catch {
+                /* keep default */
+              }
+              reject(new Error(message));
+            } else {
+              reject(new Error("Upload finished but no result came back. Please try again."));
+            }
+          }
+        };
+        xhr.onerror = () => {
+          if (!settled) {
+            settled = true;
+            reject(new Error("Network error while uploading. Check your connection and try again."));
+          }
+        };
+        const form = new FormData();
+        form.append("file", file);
+        xhr.send(form);
+      }),
+    [],
+  );
+
   const handleFiles = useCallback(
     async (files: FileList | File[]) => {
       const list = [...files];
       if (list.length === 0) return;
       setUploading(true);
-      for (const file of list) {
+      for (let i = 0; i < list.length; i++) {
+        const file = list[i];
         try {
-          const form = new FormData();
-          form.append("file", file);
-          const res = await fetch("/api/ingest", { method: "POST", body: form });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error ?? "Upload failed.");
+          const data = await uploadOne(file, i + 1, list.length);
           const doc = buildDoc(uid(), data.name, data.kind, data.pages);
           if (doc.chunks.length === 0) {
             throw new Error("No readable text could be extracted from that file.");
           }
           addDoc(doc);
-          showToast(`Added “${doc.name}” — ${doc.pages.length} pages, ${doc.chunks.length} chunks.`);
+          // No toast here: the progress card already shows 100% / done,
+          // and a toast would cover it on mobile.
         } catch (e) {
           showToast(e instanceof Error ? e.message : "Upload failed.");
         }
       }
+      // Let the 100% state be seen briefly, then clear the progress card.
+      window.setTimeout(() => setProgress(null), 900);
       setUploading(false);
     },
-    [addDoc, showToast],
+    [addDoc, showToast, uploadOne],
   );
 
   const deleteDoc = useCallback(
@@ -332,7 +463,7 @@ export default function Home() {
         );
       }
     }
-    lines.push("---", "Created with ❤ by Chandan");
+    lines.push("---", "Created with ❤ by Sushil");
     const blob = new Blob([lines.join("\n")], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -436,7 +567,7 @@ export default function Home() {
                     </button>
                     <button
                       onClick={() => deleteDoc(doc.id)}
-                      className="shrink-0 rounded-md p-1.5 text-muted opacity-0 transition hover:bg-error/10 hover:text-error focus:opacity-100 group-hover:opacity-100"
+                      className="shrink-0 rounded-md p-2 text-muted transition hover:bg-error/10 hover:text-error focus:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
                       aria-label={`Delete ${doc.name}`}
                     >
                       <TrashIcon />
@@ -455,7 +586,7 @@ export default function Home() {
       </div>
 
       <div className="border-t border-hairline p-4 text-center text-[13px] text-muted">
-        Created with <span className="text-primary">❤</span> by Chandan
+        Created with <span className="text-primary">❤</span> by Sushil
       </div>
     </div>
   );
@@ -465,7 +596,7 @@ export default function Home() {
       <input
         ref={fileRef}
         type="file"
-        accept=".pdf,.txt,.md,.markdown"
+        accept=".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -613,7 +744,7 @@ export default function Home() {
                   {activeDoc.pages.length} pages · {activeDoc.chunks.length} chunks ·{" "}
                   {activeDoc.words.toLocaleString()} words
                 </p>
-                <h1 className="mt-2 font-serif text-[32px] leading-[1.15] tracking-[-0.5px] text-ink sm:text-[40px]">
+                <h1 className="mt-2 break-words font-serif text-[28px] leading-[1.15] tracking-[-0.5px] text-ink sm:text-[40px]">
                   {activeDoc.name}
                 </h1>
               </div>
@@ -627,7 +758,7 @@ export default function Home() {
                   <button
                     key={t.id}
                     onClick={() => setTab(t.id)}
-                    className={`inline-flex shrink-0 items-center gap-2 rounded-md2 px-3.5 py-2 text-sm font-medium transition ${
+                    className={`inline-flex shrink-0 items-center gap-2 rounded-md2 px-3 py-2 text-sm font-medium transition sm:px-3.5 ${
                       tab === t.id
                         ? "bg-card text-ink shadow-soft"
                         : "text-muted hover:bg-surface hover:text-ink"
@@ -695,7 +826,7 @@ export default function Home() {
               <footer className="mt-14 border-t border-hairline pt-6 text-center text-sm text-muted">
                 Answers come only from your documents, with page citations.
                 <br className="sm:hidden" /> Created with{" "}
-                <span className="text-primary">❤</span> by Chandan
+                <span className="text-primary">❤</span> by Sushil
               </footer>
             </div>
           )}
@@ -739,6 +870,9 @@ export default function Home() {
         />
       )}
 
+      {/* upload progress */}
+      {progress && <UploadProgressCard progress={progress} />}
+
       {/* toast */}
       {toast && (
         <div className="fixed bottom-5 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 animate-fadeUp rounded-lg2 bg-darksurface px-5 py-3.5 text-center text-sm text-[#faf9f5] shadow-lift">
@@ -750,6 +884,57 @@ export default function Home() {
 }
 
 /* ------------------------------------------------------------------ */
+
+function UploadProgressCard({ progress }: { progress: UploadProgress }) {
+  const percent = Math.round(progress.percent);
+  const label =
+    progress.phase === "done"
+      ? "Done — opening your document…"
+      : progress.phase === "reading"
+        ? progress.totalPages
+          ? `Reading page ${progress.page ?? 0} of ${progress.totalPages}…`
+          : "Reading your file…"
+        : "Uploading…";
+  return (
+    <div
+      className="fixed bottom-5 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 animate-fadeUp rounded-xl2 border border-hairline bg-canvas p-5 shadow-lift"
+      role="progressbar"
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={`Processing ${progress.name}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-ink">{progress.name}</p>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {label}
+            {progress.fileCount > 1 &&
+              ` · file ${progress.fileIndex} of ${progress.fileCount}`}
+          </p>
+        </div>
+        <span className="shrink-0 font-serif text-[26px] leading-none text-primary">
+          {percent}%
+        </span>
+      </div>
+      <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-card">
+        <div
+          className="relative h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
+          style={{ width: `${percent}%` }}
+        >
+          <span className="absolute inset-0 animate-pulse bg-white/25" />
+        </div>
+      </div>
+      <p className="mt-2.5 text-[13px] text-muted">
+        {progress.phase === "done"
+          ? "All pages read."
+          : progress.etaSeconds
+            ? `About ${progress.etaSeconds} second${progress.etaSeconds === 1 ? "" : "s"} left…`
+            : "Estimating time…"}
+      </p>
+    </div>
+  );
+}
 
 function EmptyState({
   onUpload,
@@ -822,7 +1007,7 @@ function EmptyState({
       </div>
 
       <p className="mt-10 text-center text-sm text-muted">
-        Created with <span className="text-primary">❤</span> by Chandan
+        Created with <span className="text-primary">❤</span> by Sushil
       </p>
     </div>
   );
@@ -915,7 +1100,7 @@ function ChatPanel(props: {
           {messages.map((m) =>
             m.role === "user" ? (
               <li key={m.id} className="flex justify-end animate-fadeUp">
-                <div className="max-w-[85%] rounded-xl2 rounded-br-md2 bg-primary px-5 py-3.5 text-[15px] leading-relaxed text-white shadow-soft sm:max-w-[75%]">
+                <div className="max-w-[92%] rounded-xl2 rounded-br-md2 bg-primary px-5 py-3.5 text-[15px] leading-relaxed text-white shadow-soft sm:max-w-[75%]">
                   {m.text}
                 </div>
               </li>
@@ -937,12 +1122,12 @@ function ChatPanel(props: {
                         <button
                           key={s.chunkId}
                           onClick={() => onSource(s)}
-                          className="inline-flex items-center gap-2 rounded-full border border-hairline bg-canvas px-3 py-1.5 text-xs font-medium text-body transition hover:border-primary hover:text-primary"
+                          className="inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-canvas px-3 py-1.5 text-xs font-medium text-body transition hover:border-primary hover:text-primary"
                           title="View source passage"
                         >
                           <FileIcon className="h-3.5 w-3.5 text-primary" />
-                          <span className="max-w-[180px] truncate">{s.docName}</span>
-                          <span className="font-mono text-muted">
+                          <span className="max-w-[130px] truncate sm:max-w-[180px]">{s.docName}</span>
+                          <span className="shrink-0 whitespace-nowrap font-mono text-muted">
                             p. {s.page} · {Math.round(s.score * 100)}%
                           </span>
                         </button>
@@ -986,7 +1171,7 @@ function ChatPanel(props: {
       )}
       <div ref={chatEndRef} />
 
-      <div className="sticky bottom-4 mt-8">
+      <div className="sticky bottom-3 mt-8 sm:bottom-4">
         <div className="flex items-end gap-2 rounded-xl2 border border-hairline bg-canvas p-2 shadow-lift transition focus-within:border-primary">
           <textarea
             value={input}
@@ -1131,7 +1316,7 @@ function SourcePanel({
         onClick={onClose}
         aria-label="Close source panel"
       />
-      <aside className="absolute inset-y-0 right-0 flex w-[380px] max-w-[92vw] flex-col border-l border-hairline bg-surface shadow-lift xl:static xl:h-full xl:shadow-none">
+      <aside className="absolute inset-y-0 right-0 flex w-full max-w-[420px] flex-col sm:w-[380px] border-l border-hairline bg-surface shadow-lift xl:static xl:h-full xl:shadow-none">
         <div className="flex items-start justify-between gap-3 border-b border-hairline p-5">
           <div className="min-w-0">
             <p className="font-mono text-[11px] uppercase tracking-[1.5px] text-muted">
@@ -1190,7 +1375,7 @@ function SettingsModal({
         onClick={onClose}
         aria-label="Close settings"
       />
-      <div className="relative w-full max-w-[520px] animate-fadeUp rounded-t-xl2 border border-hairline bg-canvas p-6 shadow-lift sm:rounded-xl2 sm:p-8">
+      <div className="relative max-h-[92dvh] w-full max-w-[520px] animate-fadeUp overflow-y-auto rounded-t-xl2 border border-hairline bg-canvas p-6 shadow-lift sm:rounded-xl2 sm:p-8">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="font-serif text-[26px] leading-tight text-ink">

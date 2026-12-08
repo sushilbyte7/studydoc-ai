@@ -6,7 +6,7 @@ every fact cites the exact page it came from, and tapping a citation
 shows the source passage. The same chapter instantly becomes a
 **summary, flashcards and an MCQ quiz**.
 
-Built as a portfolio project by **Sushil Kumar (Chandan)**.
+Built as a portfolio project by **Sushil Kumar**.
 
 ## Features
 
@@ -48,7 +48,7 @@ Built as a portfolio project by **Sushil Kumar (Chandan)**.
 
 ```
 Upload (PDF/TXT/MD)
-  -> POST /api/ingest     server-side extraction (unpdf), page numbers kept
+  -> POST /api/ingest     server-side extraction (MuPDF — correct Hindi/Devanagari text), page numbers kept
   -> chunking             ~900-char chunks with overlap, per page
   -> BM25 retrieval       TF-IDF/BM25-style scoring + query-term coverage,
                           Hindi synonym expansion, relevance scores
@@ -132,4 +132,4 @@ and dark-mode UI.
 
 ---
 
-Created with ❤ by Chandan
+Created with ❤ by Sushil
